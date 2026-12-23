@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   ContractCallError,
   Role,
@@ -11,11 +11,29 @@ import {
   shortAddress,
   tierLabel,
 } from "@plimsoll/sdk";
+import { ReporterOnboarding } from "@/components/ReporterOnboarding";
 import { CopyButton } from "@/components/ui";
 import { explorer } from "@/lib/config";
 import { contracts, loadAssets, type AssetView } from "@/lib/data";
+import {
+  initialStep,
+  isDisconnectMessage,
+  readOnboardingChoice,
+  stepAfterConnect,
+  stepAfterPost,
+  stepOnDisconnect,
+  writeOnboardingChoice,
+  type OnboardingChoice,
+  type OnboardingStep,
+} from "@/lib/onboarding";
 import { checkAmount } from "@/lib/report-preview";
-import { WalletError, connectWallet, signXdr } from "@/lib/wallet";
+import {
+  WalletError,
+  connectedAddress,
+  connectWallet,
+  disconnectWallet,
+  signXdr,
+} from "@/lib/wallet";
 
 type Status =
   | { kind: "idle" }
@@ -33,14 +51,34 @@ export default function ReportPage() {
   const [docHash, setDocHash] = useState("");
   const [tier, setTier] = useState<Tier | null | undefined>(undefined);
   const [status, setStatus] = useState<Status>({ kind: "idle" });
+  const [choice, setChoice] = useState<OnboardingChoice | null>(null);
+  const [step, setStep] = useState<OnboardingStep>(1);
+  const [connecting, setConnecting] = useState(false);
+  const [connectError, setConnectError] = useState<string | null>(null);
+  const [tx, setTx] = useState<{ hash: string; tier: Tier } | null>(null);
+  const mainHeading = useRef<HTMLHeadingElement>(null);
 
   useEffect(() => {
+    let cancelled = false;
+    queueMicrotask(() => {
+      if (cancelled) return;
+      const connected = connectedAddress();
+      setAddress(connected);
+      setChoice(readOnboardingChoice());
+      setStep(initialStep(connected));
+    });
     loadAssets()
       .then((list) => {
+        if (cancelled) return;
         setAssets(list);
         if (list[0]) setSac(list[0].sac);
       })
-      .catch(() => setAssets([]));
+      .catch(() => {
+        if (!cancelled) setAssets([]);
+      });
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
   // Which tier will this address's report get?
@@ -63,12 +101,54 @@ export default function ReportPage() {
   }, [address, sac, assets]);
 
   const connect = async () => {
+    if (connecting) return;
+    setConnecting(true);
+    setConnectError(null);
     try {
-      setAddress(await connectWallet());
+      const connected = await connectWallet();
+      setAddress(connected);
       setStatus({ kind: "idle" });
+      setStep((previous) => stepAfterConnect(previous));
     } catch (e) {
-      setStatus({ kind: "err", msg: e instanceof Error ? e.message : String(e) });
+      const msg = e instanceof Error ? e.message : String(e);
+      setConnectError(msg);
+      setStatus({ kind: "err", msg });
+    } finally {
+      setConnecting(false);
     }
+  };
+
+  const switchWallet = () => {
+    disconnectWallet();
+    setAddress(null);
+    setTier(undefined);
+    setConnectError(null);
+    setStatus({ kind: "idle" });
+    setStep(stepOnDisconnect());
+  };
+
+  const focusMainHeading = () => {
+    queueMicrotask(() => mainHeading.current?.focus());
+  };
+
+  const dismissGuide = () => {
+    writeOnboardingChoice("dismissed");
+    setChoice("dismissed");
+    focusMainHeading();
+  };
+
+  const finishGuide = () => {
+    writeOnboardingChoice("done");
+    setChoice("done");
+    focusMainHeading();
+  };
+
+  const showGuide = () => {
+    writeOnboardingChoice(null);
+    setChoice(null);
+    setStep(initialStep(address));
+    setConnectError(null);
+    queueMicrotask(() => document.getElementById("onboarding-step-title")?.focus());
   };
 
   const hashFile = async (file: File | undefined) => {
@@ -113,9 +193,19 @@ export default function ReportPage() {
       setStatus({ kind: "busy", msg: "Submitting…" });
       const hash = await contracts.submit(signed);
       setStatus({ kind: "ok", hash, tier });
+      setTx({ hash, tier });
+      setStep(stepAfterPost());
     } catch (err) {
       const msg = err instanceof WalletError || err instanceof Error ? err.message : String(err);
-      setStatus({ kind: "err", msg: friendly(err, msg) });
+      const text = friendly(err, msg);
+      setStatus({ kind: "err", msg: text });
+      if (isDisconnectMessage(msg) && choice !== null) {
+        disconnectWallet();
+        setAddress(null);
+        setTier(undefined);
+        setConnectError(text);
+        setStep(stepOnDisconnect());
+      }
     }
   };
 
@@ -129,185 +219,239 @@ export default function ReportPage() {
     /^[0-9a-f]{64}$/.test(docHash) &&
     status.kind !== "busy";
 
+  const walletCard = (
+    <div className="card mt" style={{ maxWidth: 680 }}>
+      {address ? (
+        <div className="spread">
+          <span>
+            Connected as <code className="break">{address}</code>{" "}
+            <CopyButton value={address} label="connected address" />
+          </span>
+          <span>
+            {tier === undefined ? (
+              "Checking role…"
+            ) : tier === null ? (
+              <span className="pill pill-under">Not allowed to report</span>
+            ) : (
+              <span className="pill pill-tier">Will post as {tierLabel(tier)}</span>
+            )}
+          </span>
+        </div>
+      ) : (
+        <button type="button" onClick={connect} disabled={connecting}>
+          {connecting ? "Opening wallet…" : "Connect wallet"}
+        </button>
+      )}
+    </div>
+  );
+
+  const reportForm = (
+    <form className="stack mt" onSubmit={submit}>
+      <label>
+        Asset
+        <select value={sac} onChange={(e) => setSac(e.target.value)} required>
+          {assets.map((a) => (
+            <option key={a.sac} value={a.sac}>
+              {a.code} — {a.issuer.slice(0, 6)}…{a.issuer.slice(-4)}
+            </option>
+          ))}
+        </select>
+      </label>
+      <div className="sub" style={{ marginTop: -4 }}>
+        Asset contract <span className="mono">{shortAddress(sac, 6)}</span>{" "}
+        <CopyButton value={sac} label="asset contract id" disabled={!sac} />
+      </div>
+      <label>
+        Reserves held
+        <span className="hint">In units of the asset, up to 7 decimals. Example: 1,020,000</span>
+        <input
+          inputMode="decimal"
+          value={amount}
+          onChange={(e) => setAmount(e.target.value)}
+          placeholder="1,020,000"
+          required
+          aria-invalid={amountCheck.kind === "invalid"}
+          aria-describedby={amountCheck.kind === "invalid" ? "amount-error" : undefined}
+        />
+        {amountCheck.kind === "invalid" ? (
+          <span className="field-error" id="amount-error" role="alert">
+            {amountCheck.message}
+          </span>
+        ) : null}
+      </label>
+      <div
+        aria-live="polite"
+        style={{
+          display: "grid",
+          gap: 8,
+          // Sit the preview just under the amount input, but keep the normal
+          // field gap while there is nothing to show.
+          marginTop: amountCheck.kind === "valid" ? -8 : undefined,
+        }}
+      >
+        {amountCheck.kind === "valid" ? (
+          amountCheck.preview ? (
+            <>
+              <p className="sub" id="amount-preview" style={{ margin: 0 }}>
+                This reads as <strong>{amountCheck.preview.percent}</strong> of the current supply
+                of{" "}
+                {selected?.supply
+                  ? `${formatUnits(selected.supply.amount)} ${selected.code}`
+                  : "the asset"}
+                .
+              </p>
+              {amountCheck.preview.warning ? (
+                <p className="notice notice-warn" style={{ margin: 0 }}>
+                  {amountCheck.preview.warning}
+                </p>
+              ) : null}
+            </>
+          ) : (
+            <p className="notice notice-info" style={{ margin: 0 }}>
+              {noSupplyNote(selected)}
+            </p>
+          )
+        ) : null}
+      </div>
+      <label>
+        As of (UTC date)
+        <span className="hint">
+          The date the reserve figure describes. Cannot be in the future.
+        </span>
+        <input type="date" value={asOf} onChange={(e) => setAsOf(e.target.value)} required />
+      </label>
+      <label>
+        Source document URL
+        <span className="hint">
+          A stable link to the attestation or statement (PDF, page, file).
+        </span>
+        <input
+          type="url"
+          value={docUri}
+          onChange={(e) => setDocUri(e.target.value)}
+          placeholder="https://…"
+          required
+          maxLength={256}
+        />
+      </label>
+      <div>
+        <label>
+          Document SHA-256
+          <span className="hint">
+            Upload the file or fetch it from the URL; the hash is computed in your browser.
+          </span>
+          <input
+            className="mono"
+            value={docHash}
+            onChange={(e) => setDocHash(e.target.value.trim().toLowerCase())}
+            placeholder="64 hex characters"
+            required
+          />
+        </label>
+        <div className="sub" style={{ marginTop: 6 }}>
+          {docHash ? (
+            <>
+              Current hash <span className="mono">{shortAddress(docHash, 8)}</span>{" "}
+            </>
+          ) : (
+            <>No hash yet. </>
+          )}
+          <CopyButton value={docHash} label="document hash" disabled={!docHash} />
+        </div>
+        <div className="row" style={{ marginTop: 8 }}>
+          <input
+            type="file"
+            aria-label="Upload document to hash"
+            onChange={(e) => hashFile(e.target.files?.[0])}
+            style={{ maxWidth: 320 }}
+          />
+          <button type="button" className="secondary" onClick={hashUrl} disabled={!docUri}>
+            Hash from URL
+          </button>
+        </div>
+      </div>
+      <div>
+        <button type="submit" disabled={!ready}>
+          Sign and post
+        </button>
+      </div>
+    </form>
+  );
+
+  const statusBlock = (
+    <div aria-live="polite" className="mt" style={{ maxWidth: 680 }}>
+      {status.kind === "busy" ? <p className="notice notice-info">{status.msg}</p> : null}
+      {status.kind === "err" ? (
+        <p className="notice notice-bad" role="alert">
+          {status.msg}
+        </p>
+      ) : null}
+      {status.kind === "ok" ? (
+        <p className="notice notice-ok">
+          Posted as {tierLabel(status.tier)}.{" "}
+          <a href={explorer.tx(status.hash)} target="_blank" rel="noreferrer">
+            View transaction
+          </a>
+          . <CopyButton value={status.hash} label="transaction hash" /> The dashboard updates once
+          the indexer picks up the event.
+        </p>
+      ) : null}
+    </div>
+  );
+
   return (
     <>
       <div className="eyebrow">For issuers, auditors and transcribers</div>
-      <h1>Post a reserve report</h1>
+      <h1 ref={mainHeading} tabIndex={-1}>
+        Post a reserve report
+      </h1>
       <p className="sub" style={{ maxWidth: 680 }}>
         Your account decides the weight of the report. The asset&apos;s issuer account posts at the
         Issuer-signed tier. Registered auditors post at Auditor-signed, registered transcribers at
         Transcribed. Anyone else is refused by the contract.
       </p>
 
-      <div className="card mt" style={{ maxWidth: 680 }}>
-        {address ? (
-          <div className="spread">
-            <span>
-              Connected as <code className="break">{address}</code>{" "}
-              <CopyButton value={address} label="connected address" />
-            </span>
-            <span>
-              {tier === undefined ? (
-                "Checking role…"
-              ) : tier === null ? (
-                <span className="pill pill-under">Not allowed to report</span>
-              ) : (
-                <span className="pill pill-tier">Will post as {tierLabel(tier)}</span>
-              )}
-            </span>
-          </div>
-        ) : (
-          <button type="button" onClick={connect}>
-            Connect wallet
-          </button>
-        )}
-      </div>
-
-      <form className="stack mt" onSubmit={submit}>
-        <label>
-          Asset
-          <select value={sac} onChange={(e) => setSac(e.target.value)} required>
-            {assets.map((a) => (
-              <option key={a.sac} value={a.sac}>
-                {a.code} — {a.issuer.slice(0, 6)}…{a.issuer.slice(-4)}
-              </option>
-            ))}
-          </select>
-        </label>
-        <div className="sub" style={{ marginTop: -4 }}>
-          Asset contract <span className="mono">{shortAddress(sac, 6)}</span>{" "}
-          <CopyButton value={sac} label="asset contract id" disabled={!sac} />
-        </div>
-        <label>
-          Reserves held
-          <span className="hint">In units of the asset, up to 7 decimals. Example: 1,020,000</span>
-          <input
-            inputMode="decimal"
-            value={amount}
-            onChange={(e) => setAmount(e.target.value)}
-            placeholder="1,020,000"
-            required
-            aria-invalid={amountCheck.kind === "invalid"}
-            aria-describedby={amountCheck.kind === "invalid" ? "amount-error" : undefined}
-          />
-          {amountCheck.kind === "invalid" ? (
-            <span className="field-error" id="amount-error" role="alert">
-              {amountCheck.message}
-            </span>
-          ) : null}
-        </label>
-        <div
-          aria-live="polite"
-          style={{
-            display: "grid",
-            gap: 8,
-            // Sit the preview just under the amount input, but keep the normal
-            // field gap while there is nothing to show.
-            marginTop: amountCheck.kind === "valid" ? -8 : undefined,
+      {choice === null ? (
+        <ReporterOnboarding
+          step={step}
+          address={address}
+          connecting={connecting}
+          tier={tier}
+          busyMsg={status.kind === "busy" ? status.msg : null}
+          errorMsg={connectError}
+          tx={tx}
+          onConnect={connect}
+          onSwitchWallet={switchWallet}
+          onSelectStep={(target) => {
+            if (target <= step) setStep(target);
           }}
+          onNext={() => setStep(step === 1 ? 2 : 3)}
+          onBack={() => setStep(step === 2 ? 1 : 3)}
+          onDismiss={dismissGuide}
+          onFinish={finishGuide}
+          onRestart={() => setStep(3)}
         >
-          {amountCheck.kind === "valid" ? (
-            amountCheck.preview ? (
-              <>
-                <p className="sub" id="amount-preview" style={{ margin: 0 }}>
-                  This reads as <strong>{amountCheck.preview.percent}</strong> of the current supply
-                  of{" "}
-                  {selected?.supply
-                    ? `${formatUnits(selected.supply.amount)} ${selected.code}`
-                    : "the asset"}
-                  .
-                </p>
-                {amountCheck.preview.warning ? (
-                  <p className="notice notice-warn" style={{ margin: 0 }}>
-                    {amountCheck.preview.warning}
-                  </p>
-                ) : null}
-              </>
-            ) : (
-              <p className="notice notice-info" style={{ margin: 0 }}>
-                {noSupplyNote(selected)}
-              </p>
-            )
+          {step >= 3 ? (
+            <>
+              {walletCard}
+              {reportForm}
+              {statusBlock}
+            </>
           ) : null}
-        </div>
-        <label>
-          As of (UTC date)
-          <span className="hint">
-            The date the reserve figure describes. Cannot be in the future.
-          </span>
-          <input type="date" value={asOf} onChange={(e) => setAsOf(e.target.value)} required />
-        </label>
-        <label>
-          Source document URL
-          <span className="hint">
-            A stable link to the attestation or statement (PDF, page, file).
-          </span>
-          <input
-            type="url"
-            value={docUri}
-            onChange={(e) => setDocUri(e.target.value)}
-            placeholder="https://…"
-            required
-            maxLength={256}
-          />
-        </label>
-        <div>
-          <label>
-            Document SHA-256
-            <span className="hint">
-              Upload the file or fetch it from the URL; the hash is computed in your browser.
-            </span>
-            <input
-              className="mono"
-              value={docHash}
-              onChange={(e) => setDocHash(e.target.value.trim().toLowerCase())}
-              placeholder="64 hex characters"
-              required
-            />
-          </label>
-          <div className="sub" style={{ marginTop: 6 }}>
-            {docHash ? (
-              <>
-                Current hash <span className="mono">{shortAddress(docHash, 8)}</span>{" "}
-              </>
-            ) : (
-              <>No hash yet. </>
-            )}
-            <CopyButton value={docHash} label="document hash" disabled={!docHash} />
-          </div>
-          <div className="row" style={{ marginTop: 8 }}>
-            <input
-              type="file"
-              aria-label="Upload document to hash"
-              onChange={(e) => hashFile(e.target.files?.[0])}
-              style={{ maxWidth: 320 }}
-            />
-            <button type="button" className="secondary" onClick={hashUrl} disabled={!docUri}>
-              Hash from URL
+        </ReporterOnboarding>
+      ) : (
+        <>
+          <div className="card wizard-bar mt spread">
+            <span className="sub">New to posting reports? Follow the step-by-step guide.</span>
+            <button type="button" className="secondary" onClick={showGuide}>
+              Show guide
             </button>
           </div>
-        </div>
-        <div>
-          <button type="submit" disabled={!ready}>
-            Sign and post
-          </button>
-        </div>
-      </form>
-
-      <div aria-live="polite" className="mt" style={{ maxWidth: 680 }}>
-        {status.kind === "busy" ? <p className="notice notice-info">{status.msg}</p> : null}
-        {status.kind === "err" ? <p className="notice notice-bad">{status.msg}</p> : null}
-        {status.kind === "ok" ? (
-          <p className="notice notice-ok">
-            Posted as {tierLabel(status.tier)}.{" "}
-            <a href={explorer.tx(status.hash)} target="_blank" rel="noreferrer">
-              View transaction
-            </a>
-            . <CopyButton value={status.hash} label="transaction hash" /> The dashboard updates once
-            the indexer picks up the event.
-          </p>
-        ) : null}
-      </div>
+          {walletCard}
+          {reportForm}
+          {statusBlock}
+        </>
+      )}
     </>
   );
 }

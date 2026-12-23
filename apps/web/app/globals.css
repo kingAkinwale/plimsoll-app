@@ -555,6 +555,109 @@ button.copy-trigger {
   font-weight: 600;
 }
 
+/* reporter onboarding wizard */
+.wizard {
+  max-width: 680px;
+}
+.wizard-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.wizard-head h2 {
+  margin: 0;
+  font-size: 1.25rem;
+}
+.wizard-steps {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+  list-style: none;
+  margin: 18px 0;
+  padding: 0;
+}
+.wizard-step button {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 8px 10px;
+  text-align: left;
+  font-size: 0.85rem;
+  font-weight: 600;
+  border: 1px solid var(--line);
+  background: var(--paper);
+  color: var(--ink-3);
+}
+.wizard-step-current button {
+  border-color: var(--ink);
+  background: var(--surface);
+  color: var(--ink);
+}
+.wizard-step-completed button {
+  border-color: var(--ok);
+  background: var(--ok-bg);
+  color: var(--ok);
+}
+.wizard-step button:disabled {
+  opacity: 0.75;
+  cursor: default;
+}
+.wizard-num {
+  flex: none;
+  display: inline-grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: var(--muted-bg);
+  color: var(--ink-2);
+  font-size: 0.78rem;
+}
+.wizard-step-current .wizard-num {
+  background: var(--mark);
+  color: #fff;
+}
+.wizard-step-completed .wizard-num {
+  background: var(--ok);
+  color: var(--surface);
+}
+.wizard-panel {
+  display: grid;
+  gap: 14px;
+  border-top: 1px solid var(--line);
+  padding-top: 18px;
+}
+.wizard-panel h3 {
+  margin: 0;
+}
+.wizard-checklist {
+  margin: 0;
+  padding-left: 20px;
+  color: var(--ink-2);
+  font-size: 0.92rem;
+}
+.wizard-actions {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+  align-items: center;
+}
+.wizard-bar {
+  max-width: 680px;
+  align-items: center;
+}
+.wizard-bar .sub {
+  margin: 0;
+}
+@media (max-width: 600px) {
+  .wizard-steps {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
 /* wallet picker (lib/wallet.ts) */
 .wallet-dialog-open {
   overflow: hidden;

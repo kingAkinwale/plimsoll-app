@@ -108,6 +108,16 @@ function ensureKit(): Promise<{ kit: Kit; options: WalletOption[] }> {
   return kitPromise;
 }
 
+/** The connected address, or null; never opens the wallet picker. */
+export function connectedAddress(): string | null {
+  return connection?.address ?? null;
+}
+
+/** Forget the active connection so the next connect() asks for a wallet again. */
+export function disconnectWallet(): void {
+  connection = null;
+}
+
 /** Ask the user which wallet to use, then connect it. */
 export function connectWallet(): Promise<string> {
   if (!connecting) {
