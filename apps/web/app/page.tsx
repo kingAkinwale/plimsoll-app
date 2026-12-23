@@ -16,6 +16,7 @@ import {
 } from "@/lib/compare";
 import { config } from "@/lib/config";
 import { loadAssets, loadAsset, type AssetView } from "@/lib/data";
+import { readAssetSnapshot, saveAssetSnapshot } from "@/lib/asset-cache";
 import { useAutoRefresh, useRefreshIntervalSetting } from "@/lib/refresh-interval";
 import { clearLastAsset, getLastAsset, attemptRestore } from "@/lib/session";
 import { Tier, tierLabel } from "@plimsoll/sdk";
@@ -119,11 +120,25 @@ function Dashboard() {
   const [assets, setAssets] = useState<AssetView[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [now, setNow] = useState(nowSecs());
+  const [offline, setOffline] = useState(false);
+  const [snapshotAt, setSnapshotAt] = useState<number | null>(null);
+  const [usingSnapshot, setUsingSnapshot] = useState(false);
   const [intervalValue, setIntervalValue] = useRefreshIntervalSetting();
   const cancelRef = useRef<(() => void) | null>(null);
   const [query, setQuery] = useState("");
   const [debouncedQuery, setDebouncedQuery] = useState("");
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    const update = () => setOffline(typeof navigator !== "undefined" && !navigator.onLine);
+    update();
+    window.addEventListener("online", update);
+    window.addEventListener("offline", update);
+    return () => {
+      window.removeEventListener("online", update);
+      window.removeEventListener("offline", update);
+    };
+  }, []);
 
   const fetch = useCallback(() => {
     if (cancelRef.current) cancelRef.current();
@@ -137,10 +152,22 @@ function Dashboard() {
           setAssets(list);
           setNow(nowSecs());
           setError(null);
+          setUsingSnapshot(false);
+          setSnapshotAt(Date.now());
+          saveAssetSnapshot(list);
         }
       })
       .catch((err: unknown) => {
-        if (!cancelled) setError(err instanceof Error ? err.message : String(err));
+        if (cancelled) return;
+        const snapshot = readAssetSnapshot();
+        if (snapshot && snapshot.assets.length > 0) {
+          setAssets(snapshot.assets);
+          setSnapshotAt(snapshot.savedAt);
+          setUsingSnapshot(true);
+          setError(null);
+          return;
+        }
+        setError(err instanceof Error ? err.message : String(err));
       });
   }, []);
 
@@ -151,18 +178,6 @@ function Dashboard() {
     if (timerRef.current) clearTimeout(timerRef.current);
     timerRef.current = setTimeout(() => setDebouncedQuery(value), 200);
   };
-
-  useEffect(() => {
-    if (restorationAttempted) return;
-    restorationAttempted = true;
-
-    void attemptRestore({
-      getStored: getLastAsset,
-      clearStored: clearLastAsset,
-      loadAsset,
-      navigate: (sac) => router.push(`/asset/?sac=${sac}`),
-    });
-  }, [router]);
 
   useEffect(() => {
     if (restorationAttempted) return;
@@ -233,6 +248,14 @@ function Dashboard() {
           />
         </div>
       </div>
+
+      {offline || usingSnapshot ? (
+        <p className="notice notice-warn mt" role="status" data-testid="offline-dashboard-notice">
+          {offline ? "Offline." : "Showing saved data."}
+          {snapshotAt ? ` Last updated ${new Date(snapshotAt).toLocaleString()}.` : ""}
+          {usingSnapshot ? " Live data could not be loaded." : ""}
+        </p>
+      ) : null}
 
       {assets !== null ? (
         <div className="mt" style={{ maxWidth: 480 }}>
