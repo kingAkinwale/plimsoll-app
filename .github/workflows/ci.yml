@@ -4,15 +4,15 @@ name: CI
 # - test: offline checks and unit tests. Runs on every pull request and is the
 #   required check, so it never depends on testnet being up.
 # - live: the same SDK tests with PLIMSOLL_LIVE=1, reading the real testnet
-#   deployment. Runs on main, nightly and on demand, never on pull requests. A
-#   failure on main or on the nightly run opens (or comments on) an issue.
+#   deployment. Runs on main, weekly and on demand, never on pull requests. A
+#   failure on main or the weekly run opens (or comments on) an issue.
 
 on:
   push:
     branches: [main]
   pull_request:
   schedule:
-    - cron: "17 4 * * *"
+    - cron: "0 9 * * 1"
   workflow_dispatch:
 
 permissions:
@@ -30,6 +30,8 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
+      - name: Check generated ABI types
+        run: npm run codegen:check -w @plimsoll/sdk
       - name: Build SDK
         run: npm run build -w @plimsoll/sdk
       - name: Typecheck
@@ -42,6 +44,36 @@ jobs:
         run: npm test
       - name: Build web
         run: npm run build -w @plimsoll/web
+
+  a11y:
+    name: accessibility
+    if: github.event_name != 'schedule'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Build SDK
+        run: npm run build -w @plimsoll/sdk
+      - name: Build web
+        run: npm run build -w @plimsoll/web
+      - name: Install Playwright browser
+        run: npx playwright install --with-deps chromium
+      # Builds the SDK and the static export itself, then runs axe-core against
+      # the asset list, asset detail and reporter directory. Any critical
+      # violation fails the job.
+      - name: Accessibility tests
+        run: npm run test:a11y
+      - name: Upload the Playwright report on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-report
+          path: apps/web/playwright-report/
+          retention-days: 7
 
   live:
     name: live testnet

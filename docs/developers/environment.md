@@ -14,11 +14,29 @@ Baked in at build time. All optional.
 | `NEXT_PUBLIC_REPORTER_REGISTRY_ID` | `CCZCBR7M…7GOB` | reporter-registry |
 | `NEXT_PUBLIC_INDEXER_URL` | `https://plimsoll-indexer.onrender.com` | Indexer base URL; `none` = chain only. Requests time out after 8 s and fall back to the chain. |
 | `NEXT_PUBLIC_CHAIN_ASSETS` | PUSD and USDC SACs | Comma-separated SACs shown in chain-only mode |
-| `NEXT_PUBLIC_EXPLORER_URL` | `https://stellar.expert/explorer/testnet` | Explorer links |
+| `NEXT_PUBLIC_EXPLORER_URL` | Stellar Expert for `NEXT_PUBLIC_NETWORK_PASSPHRASE` (`public`, `testnet` or `futurenet`) | Explorer links |
 | `NEXT_PUBLIC_BASE_PATH` | empty | URL prefix, e.g. `/plimsoll-app` on GitHub Pages |
+| `NEXT_PUBLIC_SENTRY_DSN` | empty | Enables browser error reporting when set |
+| `NEXT_PUBLIC_SENTRY_ENVIRONMENT` | `NODE_ENV` | Optional Sentry environment label |
 
 On a hosting platform, set these in its environment settings **before** the
 build. Changing them after the build has no effect, because the site is static.
+The Sentry DSN is public configuration; leave it unset to disable client error
+reporting.
+
+The app reads the selected network passphrase from wallets that support
+`getNetwork` and uses that detected passphrase for signing. xBull, Albedo,
+Lobstr and Hana do not expose this method, so the app falls back to the
+build-configured passphrase for those wallets. A detected passphrase that
+differs from the configured deployment is rejected; other network lookup
+errors are surfaced rather than treated as unsupported detection.
+
+A different network cannot be selected at runtime because the RPC, Horizon,
+contracts, indexer and asset list are all build-time configuration. The
+repository currently supplies contract addresses only for testnet. To use
+another network, configure its endpoints and deployed contract IDs above before
+building; the app will then detect and use that deployment when the connected
+wallet selects it.
 
 ## Indexer
 

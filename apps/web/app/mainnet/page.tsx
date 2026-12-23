@@ -14,7 +14,7 @@ import {
   type SupplyBuckets,
   type TomlCheck,
 } from "@plimsoll/sdk";
-import { Skeleton } from "@/components/ui";
+import { CopyButton, Skeleton } from "@/components/ui";
 import { MAINNET_EXPLORER, MAINNET_HORIZON, WATCHED, type WatchedAsset } from "@/lib/mainnet";
 import {
   assetKey,
@@ -287,9 +287,12 @@ function WatchCard({
             {asset.label} · {asset.kind}
           </div>
         </div>
-        <a className="sub mono" href={explorer} target="_blank" rel="noreferrer">
-          {shortAddress(asset.issuer)}
-        </a>
+        <span className="sub">
+          <a className="mono" href={explorer} target="_blank" rel="noreferrer">
+            {shortAddress(asset.issuer)}
+          </a>{" "}
+          <CopyButton value={asset.issuer} label="issuer address" variant="icon" />
+        </span>
       </div>
 
       {!reading ? (

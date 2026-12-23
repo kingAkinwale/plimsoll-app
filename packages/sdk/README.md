@@ -26,6 +26,39 @@ npm install @plimsoll/sdk
 - Amounts are `bigint` in smallest units (7 decimals for classic assets).
   Convert to text only for display, with `formatUnits`.
 
+## Command line
+
+`@plimsoll/sdk` installs a `plimsoll` command. It reads and submits through
+the testnet deployment by default and never asks for a secret key.
+
+```bash
+# Coverage for an asset: a SAC address, or PUSD, USDC or QUSD on testnet.
+npx plimsoll coverage PUSD
+npx plimsoll coverage PUSD --tier issuer-signed --json
+
+# Check a reporter's registry entry.
+npx plimsoll reporter GBIE3ANCRVCBWETUZXWYKRMP27LQVJHX757XXAQUT3LYHVTNFPPPXEY4
+
+# Prepare a reserve report (prints unsigned XDR).
+npx plimsoll report --reporter G... --asset PUSD --amount 1020000 \
+  --doc reserves.pdf --doc-uri https://example.com/reserves.pdf > report.xdr
+
+# Sign report.xdr with a wallet or the Stellar CLI, then submit it.
+npx plimsoll submit --file signed.xdr
+```
+
+`report` takes `--doc <file>` to hash a local file or `--doc-hash <64-hex>`
+for a known sha256. `--amount` is in whole asset units (7 decimals).
+`--as-of` accepts Unix seconds or an ISO date and defaults to now.
+`submit` takes the signed XDR as an argument, with `--file <path>`, or from
+stdin with `-`. Every command accepts `--json` and exits 0 on success, 1 when
+the command fails and 2 for invalid usage. The network options `--rpc-url`,
+`--passphrase`, `--coverage-ledger` and `--reporter-registry` override the
+environment variables `PLIMSOLL_RPC_URL`, `PLIMSOLL_NETWORK_PASSPHRASE`,
+`PLIMSOLL_COVERAGE_LEDGER_ID` and `PLIMSOLL_REPORTER_REGISTRY_ID`.
+
+Run `npx plimsoll help` for the full list.
+
 ## Read coverage from the contracts
 
 `coverage` returns the ratio the coverage ledger computes; `isCovered` is the
@@ -53,6 +86,28 @@ console.log(ok ? "accept" : "refuse");
 `TESTNET` is the v0.1 testnet deployment. For another network, pass your own
 `NetworkConfig` (`rpcUrl`, `networkPassphrase`, `coverageLedgerId`,
 `reporterRegistryId`). A failed simulation throws `ContractCallError`.
+To estimate resource fees before signing, use `estimateFee(operation)` or
+`plimsoll.estimateFee(operation)`, which returns the fee in stroops or `0` on
+simulation failure.
+
+### Dry-run a transaction
+
+`plimsoll.simulate(xdrOrOperation)` runs Soroban simulation without signing or
+broadcasting, and returns `{ ok, result, error, minResourceFee, auth, events }`.
+`simulatePrepared(xdr)` dry-runs the unsigned XDR from a `prepare*` method;
+`simulateOperation(op, opts?)` dry-runs a bare operation. A contract error
+comes back as `ok: false` and `error`, not thrown.
+
+### Offline coverage
+
+`new OfflineCoverageCache(plimsoll)` stores each successful `coverage` read in
+IndexedDB. When the live read fails, the last-known reading is returned with
+`fromCache: true`; if nothing is cached the original error is rethrown.
+Pass a custom `OfflineStore` (or `MemoryStore`) to use another backend.
+
+Concurrent identical contract reads and indexer GET requests are merged into
+one in-flight request automatically; `RequestDeduplicator` is exported for
+other queries.
 
 ## Query the indexer
 
@@ -78,6 +133,35 @@ for (const asset of await indexer.listAssets(Tier.IssuerSigned)) {
 `IndexerClient` takes an optional `fetch` implementation as its second
 argument. A non-2xx response throws `IndexerError`, which carries the HTTP
 `status`.
+
+### Walk every page
+
+`indexer.reporterReportsAll(address, query?, { maxPages? })` follows `nextBefore`
+until the last page and returns `{ reports, complete, pages }`. `complete` is
+false when the walk stopped at `maxPages` (default 100) or the cursor did not
+move older. `collectPages` and `collectReporterReports` are exported for other
+cursor-paginated queries.
+
+### Stream new reports
+
+`indexer.streamReports(sac)` returns an async iterable of new reserve reports
+for one asset, fed by the indexer's server-sent events, so a `for await` loop
+can follow an asset live. Leaving the loop (`break`, `return()`, or an
+`AbortSignal` passed as `{ signal }`) closes the underlying `EventSource`. A
+dropped connection reconnects on its own with back-off. Reports that arrive
+while your loop is busy are kept in order, up to `maxBuffered` (default 1 000);
+past that the iterator throws `ReportStreamOverflowError` instead of dropping
+reports silently. The stream needs an indexer that serves
+`GET /v1/assets/{sac}/events`.
+### Link to one historical report
+
+`indexer.getReportBySeq(sac, seq)` fetches a single report by its sequence
+number, for linking from the indexer's audit trail to the report it records. It
+resolves `null` when that asset has no report with that `seq`. An unknown asset
+throws `IndexerError` (404), as `getAsset` does, and a `seq` that is not a
+non-negative integer throws `RangeError` before any request is made. It needs an
+indexer that serves `GET /v1/assets/{sac}/reports/{seq}`; an older indexer
+answers 404, which reads as `null`.
 
 ## Verify a figure
 

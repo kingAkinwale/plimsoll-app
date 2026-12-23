@@ -49,7 +49,7 @@ Because it is a static export, it runs on any static host.
 
 | Route | What it does |
 | --- | --- |
-| `/` | Every listed asset with its coverage ratio, signer tier and report age |
+| `/` | Every listed asset with its coverage ratio, signer tier and report age, plus plain-language status and tier legends |
 | `/asset/?sac=…` | Reports per tier, supply breakdown, stellar.toml data, and three in-browser checks: live `coverage` call, document hash, breakdown hash |
 | `/badge/?sac=…` | Compact reserve-coverage badge for embedding in an iframe |
 | `/report/` | Connect a Stellar wallet (Freighter, xBull, Albedo, Lobstr or Hana), hash a document locally, sign and post a reserve report. Shows the tier you will get before you sign. |
@@ -113,7 +113,7 @@ const ok = await plimsoll.isCovered(TESTNET.assets.PUSD.sac, 10_000, 7 * 86_400,
 | `NEXT_PUBLIC_REPORTER_REGISTRY_ID` | testnet id | reporter-registry contract |
 | `NEXT_PUBLIC_INDEXER_URL` | hosted testnet indexer | Indexer base URL; `none` reads from chain only |
 | `NEXT_PUBLIC_CHAIN_ASSETS` | PUSD,USDC SACs | Assets shown when reading from chain |
-| `NEXT_PUBLIC_EXPLORER_URL` | stellar.expert testnet | Explorer links |
+| `NEXT_PUBLIC_EXPLORER_URL` | Stellar Expert for the network passphrase | Explorer links |
 | `NEXT_PUBLIC_BASE_PATH` | empty | Set to `/plimsoll-app` for GitHub Pages |
 
 ## Contributing

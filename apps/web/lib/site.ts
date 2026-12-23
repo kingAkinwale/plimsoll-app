@@ -11,12 +11,16 @@ export const PUBLIC_ROUTES = [
   "/about/",
   "/asset/",
   "/asset/history/",
+  "/compare/",
   "/integrate/",
   "/list/",
   "/mainnet/",
+  "/analytics/",
   "/report/",
+  "/reporter/",
   "/reporters/",
   "/settings/",
+  "/history/",
 ] as const;
 
 /** Origin used in absolute metadata URLs; override for another deployment. */

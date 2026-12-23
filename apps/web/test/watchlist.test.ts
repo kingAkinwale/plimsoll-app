@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeEach } from "vitest";
 import {
   addWatch,
+  coverageDroppedBelow,
   isWatching,
   listWatched,
   removeWatch,
@@ -83,6 +84,16 @@ describe("watchlist storage", () => {
     removeWatch("CAAA");
     expect(isWatching("CAAA")).toBe(false);
     expect(isWatching("CBBB")).toBe(true);
+  });
+});
+
+describe("coverage change detection", () => {
+  it("only reports a transition into under-backed status", () => {
+    expect(coverageDroppedBelow("covered", "under")).toBe(true);
+    expect(coverageDroppedBelow("stale", "under")).toBe(true);
+    expect(coverageDroppedBelow("under", "under")).toBe(false);
+    expect(coverageDroppedBelow(undefined, "under")).toBe(false);
+    expect(coverageDroppedBelow("under", "covered")).toBe(false);
   });
 });
 
